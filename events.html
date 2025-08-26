@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Judo Match — Eventos</title>
+  <link rel="stylesheet" href="shared/ui.css"/>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="logo">🥋</div>
+        <h1>Eventos <span class="pill">MVP</span></h1>
+      </div>
+      <nav>
+        <a class="btn ghost" href="likes.html">Likes recibidos</a>
+        <a class="btn ghost" href="matches.html">Mis Matches</a>
+        <a class="btn ghost" href="profile.html">Perfil</a>
+        <button id="btnLogout" class="btn ghost">Salir</button>
+      </nav>
+    </header>
+
+    <section class="grid two">
+      <div class="card stack">
+        <div class="row" style="justify-content:space-between">
+          <h2>Tus concentraciones</h2>
+          <button class="btn" id="btnGlobalMatch">Match Global</button>
+        </div>
+        <div id="myEvents" class="stack"></div>
+      </div>
+
+      <div class="card stack" id="adminPanel" style="display:none">
+        <h2>Admin · Crear concentración</h2>
+        <div class="two">
+          <div class="stack">
+            <label>Nombre</label>
+            <input id="evName" type="text" placeholder="Concentración Aragón 2025"/>
+          </div>
+          <div class="stack">
+            <label>Fecha</label>
+            <input id="evDate" type="date"/>
+          </div>
+        </div>
+        <div class="stack">
+          <label>Lugar</label>
+          <input id="evPlace" type="text" placeholder="Huesca, ESP"/>
+        </div>
+        <div class="stack">
+          <label>Descripción</label>
+          <textarea id="evDesc" placeholder="Detalles, horarios, normas…"></textarea>
+        </div>
+        <button class="btn primary" id="btnCreateEvent">Crear</button>
+        <hr style="border-color:var(--line)">
+        <h3>Concentraciones existentes</h3>
+        <div id="adminEvents" class="stack"></div>
+      </div>
+
+      <div class="card stack" style="grid-column:1/-1">
+        <h2>Explorar concentraciones</h2>
+        <div id="allEvents"></div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module">
+    import { ensureAuthOrRedirect, me, listEvents, createEvent, joinEvent, leaveEvent, logout } from './shared/core.js';
+    if(!ensureAuthOrRedirect()){}
+
+    const myEvents = document.getElementById('myEvents');
+    const adminPanel = document.getElementById('adminPanel');
+    const adminEvents = document.getElementById('adminEvents');
+    const allEvents = document.getElementById('allEvents');
+    const btnGlobal = document.getElementById('btnGlobalMatch');
+    const evName = document.getElementById('evName');
+    const evDate = document.getElementById('evDate');
+    const evPlace = document.getElementById('evPlace');
+    const evDesc = document.getElementById('evDesc');
+    const btnCreate = document.getElementById('btnCreateEvent');
+    let currentUser = null;
+
+    function EventRow(ev, joined){
+      return `
+        <div class="card" style="margin-bottom:10px">
+          <div class="row" style="justify-content:space-between;align-items:center">
+            <div>
+              <div class="row" style="gap:8px;align-items:center">
+                <strong>${ev.name}</strong>
+                <span class="tag">${ev.date||'—'}</span>
+                <span class="tag">${ev.place||'—'}</span>
+                <span class="tag">Miembros: ${ev.members||0}</span>
+              </div>
+              <div class="sub">${ev.description||''}</div>
+            </div>
+            <div class="row">
+              <button class="btn ev-join" data-id="${ev.id}">
+                ${joined? 'Salir' : 'Unirme'}
+              </button>
+              ${joined? `<a class="btn primary" href="match.html?event=${ev.id}">Match en este evento</a>`:''}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    async function render(){
+      const list = await listEvents();
+      allEvents.innerHTML = list.length
+        ? list.map(ev=> EventRow(ev, false)).join('')
+        : `<div class="sub">No hay concentraciones todavía.</div>`;
+
+      adminEvents.innerHTML = list.length
+        ? (`<table class="table"><thead><tr><th>Nombre</th><th>Fecha</th><th>Lugar</th><th>Miembros</th></tr></thead><tbody>` +
+           list.map(ev=>`<tr><td>${ev.name}</td><td>${ev.date||'—'}</td><td>${ev.place||'—'}</td><td>${ev.members||0}</td></tr>`).join('') +
+           `</tbody></table>`)
+        : `<div class="sub">—</div>`;
+
+      document.querySelectorAll('.ev-join').forEach(b=>
+        b.addEventListener('click', async ()=>{
+          const id=b.dataset.id;
+          try{
+            await joinEvent(id);
+            b.textContent='Salir';
+          }catch(_){
+            try{
+              await leaveEvent(id);
+              b.textContent='Unirme';
+            }catch(e){
+              alert('Error');
+              console.error(e);
+            }
+          }
+          const updated=await listEvents();
+          allEvents.innerHTML = updated.map(ev=> EventRow(ev, false)).join('');
+          document.querySelectorAll('.ev-join').forEach(bb=> bb.addEventListener('click', ()=> location.reload()));
+        })
+      );
+    }
+
+    (async function init(){
+      currentUser = await me();
+      adminPanel.style.display = currentUser.is_admin ? 'block' : 'none';
+      await render();
+    })();
+
+    btnCreate?.addEventListener('click', async ()=>{
+      if(!currentUser?.is_admin){
+        alert('Solo admin'); return;
+      }
+      const name=evName.value.trim();
+      if(!name){
+        alert('Pon un nombre'); return;
+      }
+      try{
+        await createEvent({
+          name,
+          date: evDate.value,
+          place: evPlace.value.trim(),
+          description: evDesc.value.trim()
+        });
+        evName.value=''; evDate.value=''; evPlace.value=''; evDesc.value='';
+        await render();
+      }catch(e){
+        alert('Error al crear');
+        console.error(e);
+      }
+    });
+
+    btnGlobal.addEventListener('click', ()=>{
+      window.location.href='match.html?scope=global';
+    });
+
+    document.getElementById('btnLogout').addEventListener('click', ()=>{
+      logout();
+      window.location.href='index.html';
+    });
+  </script>
+</body>
+</html>

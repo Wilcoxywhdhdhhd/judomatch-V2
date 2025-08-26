@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Judo Match — Likes recibidos</title>
+  <link rel="stylesheet" href="shared/ui.css" />
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand"><div class="logo">🥋</div><h1>Likes recibidos</h1></div>
+      <nav>
+        <a class="btn ghost" href="events.html">Eventos</a>
+        <a class="btn ghost" href="match.html?scope=global">Match</a>
+        <a class="btn ghost" href="matches.html">Mis Matches</a>
+        <a class="btn ghost" href="profile.html">Perfil</a>
+      </nav>
+    </header>
+
+    <section class="card stack">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2>Personas a las que ya les gustas</h2>
+        <select id="flt">
+          <option value="unmatched">Aún sin match</option>
+          <option value="all">Todos</option>
+        </select>
+      </div>
+      <div id="list" class="stack"></div>
+      <p class="hint">Tip: si devuelves el like, ¡se crea el match al instante!</p>
+    </section>
+  </div>
+
+  <script type="module">
+    import { ensureAuthOrRedirect, likesReceived, usersByIds, like, absoluteUrl, fmtDateTime } from './shared/core.js';
+    if (!ensureAuthOrRedirect()) {};
+
+    const listEl = document.getElementById('list');
+    const fltEl  = document.getElementById('flt');
+
+    async function render() {
+      const unmatchedOnly = (fltEl.value === 'unmatched');
+      const rec = await likesReceived({ unmatchedOnly });
+      if (rec.length === 0) {
+        listEl.innerHTML = `<div class="sub">De momento no hay likes recibidos${unmatchedOnly ? ' sin corresponder' : ''}.</div>`;
+        return;
+      }
+
+      // fetch datos de usuarios
+      const ids = Array.from(new Set(rec.map(r => r.liker_id)));
+      const users = await usersByIds(ids);
+      const map = Object.fromEntries(users.map(u => [u.id, u]));
+
+      listEl.innerHTML = rec.map(r => {
+        const u = map[r.liker_id];
+        const photo = u?.photo_url ? `<img src="${absoluteUrl(u.photo_url)}">` : '📷';
+        const scopeTxt = r.scope === 'event' ? `Evento ${r.event_id || ''}` : 'Global';
+        return `
+          <div class="card row" style="align-items:center;gap:12px">
+            <div class="avatar" style="width:64px;height:64px">${photo}</div>
+            <div style="flex:1">
+              <strong>${u?.name || 'Usuario'}</strong>
+              <div class="sub">${scopeTxt} · ${fmtDateTime(r.created_at)}</div>
+            </div>
+            <button class="btn good like-back" data-id="${u?.id || ''}" data-scope="${r.scope}" data-event="${r.event_id || ''}">
+              Devolver like
+            </button>
+          </div>
+        `;
+      }).join('');
+
+      // listeners
+      document.querySelectorAll('.like-back').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const targetId = btn.dataset.id;
+          const scope = btn.dataset.scope || 'global';
+          const eventId = btn.dataset.event || null;
+          try {
+            const res = await like({ targetId, scope, eventId, action: 'like' });
+            if (res.match) alert('¡Es un MATCH! 🎉');
+            // refresca la lista para quitarlo de "sin corresponder"
+            render();
+          } catch (e) {
+            console.error(e);
+            alert('No se pudo devolver el like.');
+          }
+        });
+      });
+    }
+
+    fltEl.addEventListener('change', render);
+    render();
+  </script>
+</body>
+</html>
